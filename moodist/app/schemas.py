@@ -150,3 +150,100 @@ class SavedOutfitOut(BaseModel):
     item_ids: list[int]
     planned_for: datetime | None
     created_at: datetime
+
+
+class CapsulePieceOut(BaseModel):
+    id: int
+    category: str
+    dominant_color: str
+    role: str
+
+
+class CapsuleOut(BaseModel):
+    season: str | None
+    size: int
+    pieces: list[CapsulePieceOut]
+    missing_families: list[str]
+    combinations: int
+    notes: list[str]
+
+
+class ColorPaletteOut(BaseModel):
+    total_items: int
+    coverage: dict[str, int]
+    dominant: list[str]
+    neutrals: list[str]
+    accents: list[str]
+    missing_roles: list[str]
+    recommendations: list[str]
+
+
+class DuplicateGroupOut(BaseModel):
+    category: str
+    dominant_color: str
+    item_ids: list[int]
+
+
+class FamilyCountOut(BaseModel):
+    family: str
+    count: int
+
+
+class ClosetAuditOut(BaseModel):
+    total_items: int
+    active_items: int
+    archived_items: int
+    never_worn_count: int
+    never_worn_value: float
+    duplicates: list[DuplicateGroupOut]
+    overrepresented: list[FamilyCountOut]
+    suggestions: list[str]
+
+
+class WishlistItemIn(BaseModel):
+    user_id: int
+    title: str = Field(min_length=1, max_length=120)
+    url: str | None = Field(default=None, max_length=500)
+    category: str | None = Field(default=None, max_length=60)
+    target_price: float | None = Field(default=None, ge=0)
+    current_price: float | None = Field(default=None, ge=0)
+
+
+class WishlistItemUpdateIn(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    url: str | None = Field(default=None, max_length=500)
+    category: str | None = Field(default=None, max_length=60)
+    target_price: float | None = Field(default=None, ge=0)
+    current_price: float | None = Field(default=None, ge=0)
+
+
+class WishlistItemOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    user_id: int
+    title: str
+    url: str | None
+    category: str | None
+    target_price: float | None
+    current_price: float | None
+    created_at: datetime
+    updated_at: datetime
+    price_drop: float | None = None
+    price_drop_percent: float | None = None
+    below_target: bool = False
+
+
+class ScheduleOutfitIn(BaseModel):
+    planned_for: datetime | None = None
+
+
+class CalendarDayOut(BaseModel):
+    date: str
+    outfits: list[SavedOutfitOut]
+
+
+class CalendarOut(BaseModel):
+    start: str
+    end: str
+    days: list[CalendarDayOut]
+    unscheduled_count: int

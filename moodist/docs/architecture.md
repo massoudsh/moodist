@@ -105,6 +105,7 @@ moodist/
     models.py         مدل‌های SQLAlchemy
     schemas.py        اسکیمای Pydantic
     styling.py        تحلیل کمد، پیشنهاد ست و فهرست سفر
+    planning.py       کپسول فصلی، پالت رنگ و ممیزی کمد
     weather.py        فصل و آب‌وهوا برای پیشنهاد روز
     wear.py           هزینهٔ هر بار استفاده و آمار پوشیدن
     vision.py         VisionAnalyzer
@@ -142,3 +143,19 @@ moodist/
 ### تغییر مدل داده
 - `WardrobeItem`: `season` (پیش‌فرض `all`)، `purchase_price`، `times_worn`، `archived` (حذف نرم)
 - `SavedOutfit` (جدید): `user_id`، `name`، `occasion`، `item_ids`، `planned_for`، `created_at`
+
+## دور دوم تحلیل رقبا (۲۰۲۶-۱۲-۰۱)
+پنج قابلیت دیگر که میان رقبای ایرانی (جالباسی، چی‌بپوشم، MiriYou، ModAI) و
+بین‌المللی (Whering, Acloset, Indyx, Stylebook, Cladwell) مشترک بود:
+
+| قابلیت | Endpoint |
+|---|---|
+| تقویم و برنامه‌ریزی ست | `PATCH /outfits/saved/{outfit_id}/schedule`، `GET /calendar/{user_id}` |
+| کپسول فصلی | `GET /capsule/{user_id}?season=&size=` |
+| تحلیل پالت رنگ کمد | `GET /color-analysis/{user_id}` |
+| لیست خرید با هشدار کاهش قیمت | `POST /wishlist`، `PATCH /wishlist/{item_id}`، `GET /wishlist/{user_id}`، `DELETE /wishlist/{item_id}` |
+| ممیزی کمد و پیشنهاد حذف/فروش | `GET /wardrobe/audit/{user_id}` |
+
+### تغییر مدل داده
+- `WishlistItem` (جدید): `title`، `url`، `category`، `target_price`، `current_price`، `created_at`، `updated_at`
+- `SavedOutfit.planned_for` اکنون از طریق endpoint برنامه‌ریزی مقدار می‌گیرد.

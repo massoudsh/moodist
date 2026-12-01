@@ -1,6 +1,6 @@
 from datetime import date
 
-_UPDATED = date(2026, 11, 24).isoformat()
+_UPDATED = date(2026, 12, 1).isoformat()
 
 IRAN_COMPETITORS = [
     {
@@ -126,38 +126,77 @@ INTERNATIONAL_COMPETITORS = [
     },
 ]
 
-# پنج قابلیتی که از رقبا استخراج و در مودیست پیاده شد.
+# قابلیت‌های استخراج‌شده از رقبا، به ترتیب دور تحلیل.
 IMPLEMENTED_FEATURES = [
     {
         "feature": "فصل‌بندی کمد و پیشنهاد روز مبتنی بر آب‌وهوا",
         "endpoint": "GET /outfits/today/{user_id}",
         "sources": ["جالباسی", "Whering", "Acloset", "Stylebook"],
+        "round": 1,
     },
     {
         "feature": "ردیابی پوشیدن و هزینهٔ هر بار استفاده",
         "endpoint": "POST /wardrobe/{item_id}/wear · GET /wardrobe/stats/{user_id}",
         "sources": ["Whering", "Stylebook", "Acloset", "MiriYou"],
+        "round": 1,
     },
     {
         "feature": "فهرست بسته‌بندی سفر",
         "endpoint": "GET /packing-plan/{user_id}",
         "sources": ["Stylebook", "Whering", "Alta", "Doku"],
+        "round": 1,
     },
     {
         "feature": "ذخیره و برنامه‌ریزی ست (کپسول شخصی)",
         "endpoint": "POST /outfits/saved · GET /outfits/saved/{user_id}",
         "sources": ["Stylebook", "Acloset", "Cladwell", "Doku"],
+        "round": 1,
     },
     {
         "feature": "ویرایش/بایگانی آیتم کمد و قیمت خرید",
         "endpoint": "PATCH /wardrobe/{item_id} · DELETE /wardrobe/{item_id}",
         "sources": ["Whering", "Acloset", "MiriYou", "ModAI"],
+        "round": 1,
+    },
+    {
+        "feature": "تقویم و برنامه‌ریزی ست",
+        "endpoint": "PATCH /outfits/saved/{outfit_id}/schedule · GET /calendar/{user_id}",
+        "sources": ["Acloset", "Indyx", "Stylebook", "چی‌بپوشم"],
+        "round": 2,
+    },
+    {
+        "feature": "کپسول فصلی",
+        "endpoint": "GET /capsule/{user_id}",
+        "sources": ["Cladwell", "Whering", "جالباسی"],
+        "round": 2,
+    },
+    {
+        "feature": "تحلیل پالت رنگ کمد",
+        "endpoint": "GET /color-analysis/{user_id}",
+        "sources": ["Whering", "Acloset", "Cladwell"],
+        "round": 2,
+    },
+    {
+        "feature": "لیست خرید با هشدار کاهش قیمت",
+        "endpoint": "POST /wishlist · PATCH /wishlist/{item_id} · GET /wishlist/{user_id}",
+        "sources": ["Whering", "MiriYou", "ModAI"],
+        "round": 2,
+    },
+    {
+        "feature": "ممیزی کمد و پیشنهاد حذف/فروش",
+        "endpoint": "GET /wardrobe/audit/{user_id}",
+        "sources": ["Stylebook", "Indyx", "Whering"],
+        "round": 2,
     },
 ]
 
 COMPETITOR_REPORT = {
     "market": "fashion-ai-wardrobe",
     "updated_at": _UPDATED,
+    "rounds": [
+        {"round": 1, "date": "2026-11-24", "features_added": 5},
+        {"round": 2, "date": _UPDATED, "features_added": 5},
+    ],
     "competitors": IRAN_COMPETITORS,
     "international": INTERNATIONAL_COMPETITORS,
     "implemented_features": IMPLEMENTED_FEATURES,

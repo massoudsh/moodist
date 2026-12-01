@@ -5,10 +5,10 @@
 
 import os
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from io import BytesIO
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy.orm import Session
 
@@ -23,9 +23,19 @@ from app.models import (
     TasteProfile,
     User,
     WardrobeItem,
+    WishlistItem,
 )
 from app.schemas import (
     ITEM_SEASON,
+    CalendarOut,
+    CapsuleOut,
+    ClosetAuditOut,
+    ColorPaletteOut,
+    CalendarDayOut,
+    ScheduleOutfitIn,
+    WishlistItemIn,
+    WishlistItemOut,
+    WishlistItemUpdateIn,
     OCCASION,
     SEASON,
     OutfitOut,
@@ -45,6 +55,7 @@ from app.schemas import (
     WardrobeItemWearIn,
     WearStatsOut,
 )
+from app.planning import build_capsule, closet_audit, color_palette
 from app.styling import (
     analyze_wardrobe,
     packing_plan,
@@ -433,6 +444,213 @@ def delete_saved_outfit(outfit_id: int, db: Session = Depends(get_db)):
     db.delete(outfit)
     db.commit()
     return {"status": "deleted"}
+
+
+@app.get("/capsule/{user_id}", response_model=CapsuleOut)
+def get_capsule(
+    user_id: int,
+    season: SEASON | None = None,
+    size: int = Query(default=12, ge=6, le=30),
+    db: Session = Depends(get_db),
+):
+    """کپسول فصلی: چند قطعه که بیشترین ترکیب را می‌سازند."""
+    capsule = build_capsule(_user_wardrobe(db, user_id), season=season, size=size)
+    return CapsuleOut(
+        season=capsule.season,
+        size=capsule.size,
+        pieces=[
+            {
+                "id": piece.item.id,
+                "category": piece.item.category,
+                "dominant_color": piece.item.dominant_color,
+                "role": piece.role,
+            }
+            for piece in capsule.pieces
+        ],
+        missing_families=capsule.missing_families,
+        combinations=capsule.combinations,
+        notes=capsule.notes,
+    )
+
+
+@app.get("/color-analysis/{user_id}", response_model=ColorPaletteOut)
+def get_color_analysis(user_id: int, db: Session = Depends(get_db)):
+    palette = color_palette(_user_wardrobe(db, user_id))
+    return ColorPaletteOut(
+        total_items=palette.total_items,
+        coverage=palette.coverage,
+        dominant=palette.dominant,
+        neutrals=palette.neutrals,
+        accents=palette.accents,
+        missing_roles=palette.missing_roles,
+        recommendations=palette.recommendations,
+    )
+
+
+@app.get("/wardrobe/audit/{user_id}", response_model=ClosetAuditOut)
+def get_closet_audit(user_id: int, db: Session = Depends(get_db)):
+    audit = closet_audit(_user_wardrobe(db, user_id, include_archived=True))
+    return ClosetAuditOut(
+        total_items=audit.total_items,
+        active_items=audit.active_items,
+        archived_items=audit.archived_items,
+        never_worn_count=audit.never_worn_count,
+        never_worn_value=audit.never_worn_value,
+        duplicates=[
+            {
+                "category": group.category,
+                "dominant_color": group.dominant_color,
+                "item_ids": group.item_ids,
+            }
+            for group in audit.duplicates
+        ],
+        overrepresented=[
+            {"family": family, "count": count}
+            for family, count in audit.overrepresented
+        ],
+        suggestions=audit.suggestions,
+    )
+
+
+def _wishlist_out(item: WishlistItem, drop: float | None = None) -> WishlistItemOut:
+    percent = (
+        round(drop / (item.current_price + drop) * 100, 1)
+        if drop and item.current_price is not None and (item.current_price + drop) > 0
+        else None
+    )
+    return WishlistItemOut(
+        id=item.id,
+        user_id=item.user_id,
+        title=item.title,
+        url=item.url,
+        category=item.category,
+        target_price=item.target_price,
+        current_price=item.current_price,
+        created_at=item.created_at,
+        updated_at=item.updated_at,
+        price_drop=drop,
+        price_drop_percent=percent,
+        below_target=(
+            item.target_price is not None
+            and item.current_price is not None
+            and item.current_price <= item.target_price
+        ),
+    )
+
+
+@app.post("/wishlist", response_model=WishlistItemOut)
+def add_wishlist_item(payload: WishlistItemIn, db: Session = Depends(get_db)):
+    if not db.get(User, payload.user_id):
+        raise HTTPException(404, "کاربر پیدا نشد")
+    item = WishlistItem(**payload.model_dump())
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return _wishlist_out(item)
+
+
+@app.get("/wishlist/{user_id}", response_model=list[WishlistItemOut])
+def list_wishlist(user_id: int, db: Session = Depends(get_db)):
+    if not db.get(User, user_id):
+        raise HTTPException(404, "کاربر پیدا نشد")
+    items = (
+        db.query(WishlistItem)
+        .filter(WishlistItem.user_id == user_id)
+        .order_by(WishlistItem.created_at.desc())
+        .all()
+    )
+    return [_wishlist_out(item) for item in items]
+
+
+@app.patch("/wishlist/{item_id}", response_model=WishlistItemOut)
+def update_wishlist_item(
+    item_id: int, payload: WishlistItemUpdateIn, db: Session = Depends(get_db)
+):
+    item = db.get(WishlistItem, item_id)
+    if not item:
+        raise HTTPException(404, "آیتم لیست خرید پیدا نشد")
+
+    drop = None
+    if payload.current_price is not None and item.current_price is not None:
+        if payload.current_price < item.current_price:
+            drop = round(item.current_price - payload.current_price, 2)
+
+    for field in ("title", "url", "category", "target_price", "current_price"):
+        value = getattr(payload, field)
+        if value is not None:
+            setattr(item, field, value)
+    db.commit()
+    db.refresh(item)
+    return _wishlist_out(item, drop=drop)
+
+
+@app.delete("/wishlist/{item_id}")
+def delete_wishlist_item(item_id: int, db: Session = Depends(get_db)):
+    item = db.get(WishlistItem, item_id)
+    if not item:
+        raise HTTPException(404, "آیتم لیست خرید پیدا نشد")
+    db.delete(item)
+    db.commit()
+    return {"status": "deleted"}
+
+
+@app.patch("/outfits/saved/{outfit_id}/schedule", response_model=SavedOutfitOut)
+def schedule_outfit(
+    outfit_id: int, payload: ScheduleOutfitIn, db: Session = Depends(get_db)
+):
+    outfit = db.get(SavedOutfit, outfit_id)
+    if not outfit:
+        raise HTTPException(404, "ست ذخیره‌شده پیدا نشد")
+    outfit.planned_for = payload.planned_for
+    db.commit()
+    db.refresh(outfit)
+    return outfit
+
+
+@app.get("/calendar/{user_id}", response_model=CalendarOut)
+def get_calendar(
+    user_id: int,
+    start: date | None = None,
+    end: date | None = None,
+    db: Session = Depends(get_db),
+):
+    """تقویم ست‌ها: ست‌های برنامه‌ریزی‌شده در بازهٔ تاریخ."""
+    if not db.get(User, user_id):
+        raise HTTPException(404, "کاربر پیدا نشد")
+    start = start or date.today()
+    end = end or (start + timedelta(days=13))
+    if end < start:
+        raise HTTPException(422, "تاریخ پایان نمی‌تواند قبل از شروع باشد")
+    if (end - start).days > 366:
+        raise HTTPException(422, "بازهٔ تقویم حداکثر یک سال است")
+
+    outfits = (
+        db.query(SavedOutfit)
+        .filter(SavedOutfit.user_id == user_id)
+        .order_by(SavedOutfit.planned_for.asc())
+        .all()
+    )
+    by_day: dict[str, list[SavedOutfit]] = {}
+    unscheduled = 0
+    for outfit in outfits:
+        if outfit.planned_for is None:
+            unscheduled += 1
+            continue
+        day = outfit.planned_for.date()
+        if start <= day <= end:
+            by_day.setdefault(day.isoformat(), []).append(outfit)
+
+    days = [
+        CalendarDayOut(date=(start + timedelta(days=offset)).isoformat(),
+                       outfits=by_day.get((start + timedelta(days=offset)).isoformat(), []))
+        for offset in range((end - start).days + 1)
+    ]
+    return CalendarOut(
+        start=start.isoformat(),
+        end=end.isoformat(),
+        days=days,
+        unscheduled_count=unscheduled,
+    )
 
 
 @app.get("/health")

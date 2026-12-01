@@ -489,4 +489,184 @@ def test_market_report_covers_iran_and_international_rivals():
     body = resp.json()
     assert len(body["competitors"]) == 5
     assert len(body["international"]) == 5
-    assert len(body["implemented_features"]) == 5
+    assert len(body["implemented_features"]) == 10
+    assert {f["round"] for f in body["implemented_features"]} == {1, 2}
+
+
+def test_capsule_builds_balanced_set_with_combinations():
+    user_id = _create_user()
+    _add_item_full(user_id, "shirt", BLUE, season="summer")
+    _add_item_full(user_id, "shirt", (200, 30, 30), season="summer")
+    _add_item_full(user_id, "pants", (30, 30, 30), season="summer")
+    _add_item_full(user_id, "shoes", (240, 240, 240), season="summer")
+
+    resp = client.get(f"/capsule/{user_id}", params={"season": "summer", "size": 8})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert len(body["pieces"]) == 4
+    assert body["combinations"] == 2
+    assert "outerwear" in body["missing_families"]
+    roles = [piece["role"] for piece in body["pieces"]]
+    assert set(roles) == {"neutral", "accent"}
+    assert roles.count("neutral") >= 2
+    assert any("ترکیب" in note for note in body["notes"])
+
+
+def test_capsule_rejects_out_of_range_size():
+    user_id = _create_user()
+    assert client.get(f"/capsule/{user_id}", params={"size": 3}).status_code == 422
+    assert client.get(f"/capsule/{user_id}", params={"size": 99}).status_code == 422
+
+
+def test_capsule_unknown_user_returns_404():
+    assert client.get("/capsule/999999").status_code == 404
+
+
+def test_color_analysis_separates_neutrals_and_accents():
+    user_id = _create_user()
+    _add_item_full(user_id, "shirt", (0, 0, 0))  # black
+    _add_item_full(user_id, "pants", (0, 0, 0))  # black
+    _add_item_full(user_id, "jacket", BLUE)
+
+    body = client.get(f"/color-analysis/{user_id}").json()
+    assert body["total_items"] == 3
+    assert body["dominant"][0] == "black"
+    assert "black" in body["neutrals"]
+    assert body["accents"] == ["blue"]
+    assert "accent" in body["missing_roles"]
+    assert body["coverage"]["black"] == 2
+
+
+def test_color_analysis_empty_wardrobe_is_handled():
+    user_id = _create_user()
+    body = client.get(f"/color-analysis/{user_id}").json()
+    assert body["total_items"] == 0
+    assert body["recommendations"]
+
+
+def test_closet_audit_finds_duplicates_and_never_worn_value():
+    user_id = _create_user()
+    _add_item_full(user_id, "shirt", BLUE, price=100.0)
+    _add_item_full(user_id, "shirt", BLUE, price=50.0)
+    _add_item_full(user_id, "pants", (30, 30, 30), price=200.0)
+
+    body = client.get(f"/wardrobe/audit/{user_id}").json()
+    assert body["total_items"] == 3
+    assert body["never_worn_count"] == 3
+    assert body["never_worn_value"] == 350.0
+    assert len(body["duplicates"]) == 1
+    assert body["duplicates"][0]["category"] == "shirt"
+    assert body["suggestions"]
+
+
+def test_closet_audit_counts_archived_items_separately():
+    user_id = _create_user()
+    item = _add_item_full(user_id, "shirt", BLUE)
+    client.delete(f"/wardrobe/{item['id']}")
+
+    body = client.get(f"/wardrobe/audit/{user_id}").json()
+    assert body["active_items"] == 0
+    assert body["archived_items"] == 1
+    assert body["total_items"] == 1
+
+
+def test_wishlist_price_drop_and_target_alert():
+    user_id = _create_user()
+    resp = client.post(
+        "/wishlist",
+        json={
+            "user_id": user_id,
+            "title": "کاپشن زمستانی",
+            "target_price": 1500,
+            "current_price": 2000,
+        },
+    )
+    assert resp.status_code == 200
+    item_id = resp.json()["id"]
+    assert resp.json()["below_target"] is False
+
+    dropped = client.patch(f"/wishlist/{item_id}", json={"current_price": 1400})
+    assert dropped.status_code == 200
+    body = dropped.json()
+    assert body["price_drop"] == 600.0
+    assert body["price_drop_percent"] == 30.0
+    assert body["below_target"] is True
+
+    listed = client.get(f"/wishlist/{user_id}").json()
+    assert len(listed) == 1
+
+    assert client.delete(f"/wishlist/{item_id}").status_code == 200
+    assert client.get(f"/wishlist/{user_id}").json() == []
+
+
+def test_wishlist_rejects_negative_price_and_unknown_user():
+    user_id = _create_user()
+    resp = client.post(
+        "/wishlist", json={"user_id": user_id, "title": "x", "target_price": -1}
+    )
+    assert resp.status_code == 422
+
+    resp = client.post("/wishlist", json={"user_id": 999999, "title": "x"})
+    assert resp.status_code == 404
+
+
+def test_calendar_schedules_and_lists_outfits():
+    from datetime import date, timedelta
+
+    user_id = _create_user()
+    shirt = _add_item_full(user_id, "shirt", BLUE)
+    outfit = client.post(
+        "/outfits/saved",
+        json={"user_id": user_id, "name": "روز اول", "item_ids": [shirt["id"]]},
+    ).json()
+
+    today = date.today()
+    scheduled = client.patch(
+        f"/outfits/saved/{outfit['id']}/schedule",
+        json={"planned_for": today.isoformat() + "T09:00:00"},
+    )
+    assert scheduled.status_code == 200
+    assert scheduled.json()["planned_for"].startswith(today.isoformat())
+
+    calendar = client.get(f"/calendar/{user_id}").json()
+    assert calendar["start"] == today.isoformat()
+    assert calendar["end"] == (today + timedelta(days=13)).isoformat()
+    assert calendar["unscheduled_count"] == 0
+    today_entry = next(day for day in calendar["days"] if day["date"] == today.isoformat())
+    assert len(today_entry["outfits"]) == 1
+    assert today_entry["outfits"][0]["name"] == "روز اول"
+
+
+def test_calendar_unschedule_and_invalid_range():
+    from datetime import date, timedelta
+
+    user_id = _create_user()
+    shirt = _add_item_full(user_id, "shirt", BLUE)
+    outfit = client.post(
+        "/outfits/saved",
+        json={"user_id": user_id, "name": "x", "item_ids": [shirt["id"]]},
+    ).json()
+
+    assert client.patch(
+        f"/outfits/saved/{outfit['id']}/schedule", json={"planned_for": None}
+    ).status_code == 200
+    assert client.get(f"/calendar/{user_id}").json()["unscheduled_count"] == 1
+
+    today = date.today()
+    bad = client.get(
+        f"/calendar/{user_id}",
+        params={
+            "start": today.isoformat(),
+            "end": (today - timedelta(days=1)).isoformat(),
+        },
+    )
+    assert bad.status_code == 422
+
+    too_long = client.get(
+        f"/calendar/{user_id}",
+        params={
+            "start": today.isoformat(),
+            "end": (today + timedelta(days=400)).isoformat(),
+        },
+    )
+    assert too_long.status_code == 422
