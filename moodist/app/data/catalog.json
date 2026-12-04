@@ -1,0 +1,26 @@
+{
+  "_note": "Sample catalog for local development and tests. Replace with a real store adapter before production; these are not live store listings.",
+  "currency": "IRT",
+  "products": [
+    {"id": "p-001", "title": "پیراهن آستین بلند نخی", "store": "sample-store-a", "url": "https://example.invalid/p-001", "price": 890000, "category": "shirt", "color": "white", "style": "casual", "season": "all", "in_stock": true},
+    {"id": "p-002", "title": "تی‌شرت یقه گرد", "store": "sample-store-a", "url": "https://example.invalid/p-002", "price": 420000, "category": "t-shirt", "color": "black", "style": "casual", "season": "summer", "in_stock": true},
+    {"id": "p-003", "title": "بلوز حریر", "store": "sample-store-b", "url": "https://example.invalid/p-003", "price": 1250000, "category": "blouse", "color": "beige", "style": "formal", "season": "spring", "in_stock": true},
+    {"id": "p-004", "title": "شلوار پارچه‌ای راسته", "store": "sample-store-b", "url": "https://example.invalid/p-004", "price": 1480000, "category": "pants", "color": "navy", "style": "formal", "season": "all", "in_stock": true},
+    {"id": "p-005", "title": "جین مام استایل", "store": "sample-store-a", "url": "https://example.invalid/p-005", "price": 1690000, "category": "jeans", "color": "blue", "style": "casual", "season": "all", "in_stock": true},
+    {"id": "p-006", "title": "شلوارک ورزشی", "store": "sample-store-c", "url": "https://example.invalid/p-006", "price": 560000, "category": "shorts", "color": "gray", "style": "sport", "season": "summer", "in_stock": true},
+    {"id": "p-007", "title": "مانتو کتان بلند", "store": "sample-store-b", "url": "https://example.invalid/p-007", "price": 2450000, "category": "coat", "color": "beige", "style": "casual", "season": "spring", "in_stock": true},
+    {"id": "p-008", "title": "کاپشن زمستانی", "store": "sample-store-c", "url": "https://example.invalid/p-008", "price": 3800000, "category": "jacket", "color": "black", "style": "casual", "season": "winter", "in_stock": true},
+    {"id": "p-009", "title": "کت تک دکمه‌دار", "store": "sample-store-b", "url": "https://example.invalid/p-009", "price": 3200000, "category": "blazer", "color": "navy", "style": "formal", "season": "all", "in_stock": true},
+    {"id": "p-010", "title": "کفش لوفر چرم", "store": "sample-store-c", "url": "https://example.invalid/p-010", "price": 2100000, "category": "shoes", "color": "brown", "style": "formal", "season": "all", "in_stock": true},
+    {"id": "p-011", "title": "کتانی سفید", "store": "sample-store-a", "url": "https://example.invalid/p-011", "price": 1750000, "category": "sneakers", "color": "white", "style": "casual", "season": "all", "in_stock": true},
+    {"id": "p-012", "title": "بوت زمستانی", "store": "sample-store-c", "url": "https://example.invalid/p-012", "price": 2900000, "category": "boots", "color": "black", "style": "casual", "season": "winter", "in_stock": false},
+    {"id": "p-013", "title": "پیراهن آبی روشن", "store": "sample-store-a", "url": "https://example.invalid/p-013", "price": 950000, "category": "shirt", "color": "blue", "style": "casual", "season": "spring", "in_stock": true},
+    {"id": "p-014", "title": "شلوار جین مشکی", "store": "sample-store-a", "url": "https://example.invalid/p-014", "price": 1580000, "category": "jeans", "color": "black", "style": "casual", "season": "all", "in_stock": true},
+    {"id": "p-015", "title": "پلیور بافت", "store": "sample-store-b", "url": "https://example.invalid/p-015", "price": 1350000, "category": "sweater", "color": "gray", "style": "casual", "season": "winter", "in_stock": true},
+    {"id": "p-016", "title": "دامن میدی", "store": "sample-store-b", "url": "https://example.invalid/p-016", "price": 1180000, "category": "skirt", "color": "brown", "style": "formal", "season": "all", "in_stock": true},
+    {"id": "p-017", "title": "کاپشن کوتاه سبک", "store": "sample-store-c", "url": "https://example.invalid/p-017", "price": 2250000, "category": "jacket", "color": "beige", "style": "casual", "season": "autumn", "in_stock": true},
+    {"id": "p-018", "title": "تی‌شرت ورزشی", "store": "sample-store-c", "url": "https://example.invalid/p-018", "price": 480000, "category": "t-shirt", "color": "navy", "style": "sport", "season": "summer", "in_stock": true},
+    {"id": "p-019", "title": "کتانی ورزشی", "store": "sample-store-c", "url": "https://example.invalid/p-019", "price": 1650000, "category": "sneakers", "color": "gray", "style": "sport", "season": "all", "in_stock": true},
+    {"id": "p-020", "title": "پیراهن رسمی سفید", "store": "sample-store-b", "url": "https://example.invalid/p-020", "price": 1390000, "category": "shirt", "color": "white", "style": "formal", "season": "all", "in_stock": true}
+  ]
+}

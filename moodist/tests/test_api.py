@@ -489,8 +489,9 @@ def test_market_report_covers_iran_and_international_rivals():
     body = resp.json()
     assert len(body["competitors"]) == 5
     assert len(body["international"]) == 5
-    assert len(body["implemented_features"]) == 10
-    assert {f["round"] for f in body["implemented_features"]} == {1, 2}
+    rounds = {f["round"] for f in body["implemented_features"]}
+    assert len(body["implemented_features"]) >= 13
+    assert {1, 2, 3} <= rounds
 
 
 def test_capsule_builds_balanced_set_with_combinations():
@@ -670,3 +671,198 @@ def test_calendar_unschedule_and_invalid_range():
         },
     )
     assert too_long.status_code == 422
+
+
+# --- feature 1: stylist source flag ---------------------------------------
+
+def test_style_advice_reports_its_source():
+    user_id = _create_user()
+    _add_item(user_id, "shirt", RED)
+    body = client.post(
+        "/style-advice", json={"user_id": user_id, "question": "رنگ غالب؟"}
+    ).json()
+    # بدون پیکربندی مدل، پاسخ قاعده‌محور است
+    assert body["source"] == "heuristic"
+    assert "red" in body["answer"]
+
+
+# --- feature 2: catalog recommendations ------------------------------------
+
+def test_product_recommendations_target_wardrobe_gaps():
+    user_id = _create_user()
+    _add_item(user_id, "shirt", BLUE)  # فقط دستهٔ بالاتنه
+
+    resp = client.get(f"/recommendations/products/{user_id}")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["count"] > 0
+    assert body["catalog_note"]
+    categories = {product["category"] for product in body["products"]}
+    # شکاف اصلی: پایین‌تنه و کفش و رویه
+    assert categories & {"pants", "jeans", "skirt", "shorts"}
+    assert all(product["reason"] for product in body["products"])
+    assert body["products"][0]["score"] >= body["products"][-1]["score"]
+
+
+def test_product_recommendations_respect_budget():
+    user_id = _create_user()
+    _add_item(user_id, "shirt", BLUE)
+    client.post(
+        "/taste-profile",
+        json={"user_id": user_id, "preferred_colors": ["blue"], "budget_max": 900000},
+    )
+
+    body = client.get(f"/recommendations/products/{user_id}").json()
+    assert body["products"]
+    assert all(product["price"] <= 900000 for product in body["products"])
+
+
+def test_product_recommendations_unknown_user_returns_404():
+    assert client.get("/recommendations/products/999999").status_code == 404
+
+
+def test_catalog_search_filters_by_category_and_price():
+    resp = client.get(
+        "/catalog/search", params={"category": "shoes", "max_price": 2200000}
+    )
+    assert resp.status_code == 200
+    products = resp.json()["products"]
+    assert products
+    assert all(product["category"] == "shoes" for product in products)
+    assert all(product["price"] <= 2200000 for product in products)
+
+
+def test_add_catalog_product_to_wishlist():
+    user_id = _create_user()
+    resp = client.post(
+        f"/wishlist/from-product/p-008",
+        json={"user_id": user_id, "target_price": 3000000},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["category"] == "jacket"
+    assert body["current_price"] == 3800000.0
+    assert body["below_target"] is False
+
+    listed = client.get(f"/wishlist/{user_id}").json()
+    assert len(listed) == 1
+
+
+def test_add_unknown_catalog_product_returns_404():
+    user_id = _create_user()
+    resp = client.post(
+        "/wishlist/from-product/does-not-exist", json={"user_id": user_id}
+    )
+    assert resp.status_code == 404
+
+
+# --- feature 3: social layer ----------------------------------------------
+
+def _shared_outfit(user_id: int, name: str = "ست") -> dict:
+    item = _add_item_full(user_id, "shirt", BLUE)
+    outfit = client.post(
+        "/outfits/saved",
+        json={"user_id": user_id, "name": name, "item_ids": [item["id"]]},
+    ).json()
+    share = client.post(
+        f"/outfits/saved/{outfit['id']}/share", json={"user_id": user_id}
+    )
+    assert share.status_code == 200, share.text
+    return {"outfit": outfit, "share": share.json()}
+
+
+def test_share_outfit_is_public_and_idempotent():
+    user_id = _create_user()
+    data = _shared_outfit(user_id, "استایل اداری")
+
+    first = data["share"]
+    second = client.post(
+        f"/outfits/saved/{data['outfit']['id']}/share", json={"user_id": user_id}
+    ).json()
+    assert first["token"] == second["token"]
+    assert first["path"] == f"/shared/{first['token']}"
+
+    view = client.get(f"/shared/{first['token']}")
+    assert view.status_code == 200
+    body = view.json()
+    assert body["name"] == "استایل اداری"
+    assert body["vote_count"] == 0
+    assert body["items"][0]["category"] == "shirt"
+
+
+def test_cannot_share_someone_elses_outfit():
+    owner = _create_user("owner@example.com")
+    other = _create_user("other@example.com")
+    data = _shared_outfit(owner)
+    resp = client.post(
+        f"/outfits/saved/{data['outfit']['id']}/share", json={"user_id": other}
+    )
+    assert resp.status_code == 404
+
+
+def test_vote_toggles_and_counts():
+    owner = _create_user("owner@example.com")
+    voter = _create_user("voter@example.com")
+    token = _shared_outfit(owner)["share"]["token"]
+
+    up = client.post(f"/shared/{token}/vote", json={"user_id": voter}).json()
+    assert up["voted"] is True
+    assert up["vote_count"] == 1
+
+    again = client.post(f"/shared/{token}/vote", json={"user_id": voter}).json()
+    assert again["voted"] is False
+    assert again["vote_count"] == 0
+
+
+def test_vote_unknown_token_or_user_returns_404():
+    owner = _create_user("owner@example.com")
+    token = _shared_outfit(owner)["share"]["token"]
+    assert client.post("/shared/bad-token/vote", json={"user_id": owner}).status_code == 404
+    assert client.post(f"/shared/{token}/vote", json={"user_id": 999999}).status_code == 404
+
+
+def test_revoked_share_is_no_longer_visible():
+    user_id = _create_user()
+    data = _shared_outfit(user_id)
+    outfit_id = data["outfit"]["id"]
+    token = data["share"]["token"]
+
+    assert client.delete(
+        f"/outfits/saved/{outfit_id}/share", params={"user_id": user_id}
+    ).status_code == 200
+    assert client.get(f"/shared/{token}").status_code == 404
+
+
+def test_follow_and_feed():
+    reader = _create_user("reader@example.com")
+    author = _create_user("author@example.com")
+    token = _shared_outfit(author, "ست نویسنده")["share"]["token"]
+
+    assert client.post(
+        "/social/follow", json={"follower_id": reader, "followee_id": author}
+    ).status_code == 200
+
+    feed = client.get(f"/social/feed/{reader}").json()
+    assert len(feed) == 1
+    assert feed[0]["token"] == token
+    assert feed[0]["owner_name"] == "Sara"
+
+    assert client.delete(
+        "/social/follow", params={"follower_id": reader, "followee_id": author}
+    ).status_code == 200
+    assert client.get(f"/social/feed/{reader}").json() == []
+
+
+def test_follow_rejects_self_and_unknown_users():
+    user_id = _create_user()
+    assert client.post(
+        "/social/follow", json={"follower_id": user_id, "followee_id": user_id}
+    ).status_code == 422
+    assert client.post(
+        "/social/follow", json={"follower_id": user_id, "followee_id": 999999}
+    ).status_code == 404
+
+
+def test_feed_for_user_without_follows_is_empty():
+    user_id = _create_user()
+    assert client.get(f"/social/feed/{user_id}").json() == []

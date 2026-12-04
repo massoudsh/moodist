@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -130,3 +130,40 @@ class WishlistItem(Base):
     current_price: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class OutfitShare(Base):
+    """اشتراک‌گذاری عمومی یک ست با لینک توکن‌دار."""
+
+    __tablename__ = "outfit_shares"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    outfit_id: Mapped[int] = mapped_column(ForeignKey("saved_outfits.id"))
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    token: Mapped[str] = mapped_column(String, unique=True, index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class OutfitVote(Base):
+    """رأی یک کاربر به یک ست اشتراک‌گذاری‌شده."""
+
+    __tablename__ = "outfit_votes"
+    __table_args__ = (UniqueConstraint("share_id", "voter_id", name="uq_vote_once"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    share_id: Mapped[int] = mapped_column(ForeignKey("outfit_shares.id"))
+    voter_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class Follow(Base):
+    """رابطهٔ دنبال‌کردن بین دو کاربر."""
+
+    __tablename__ = "follows"
+    __table_args__ = (UniqueConstraint("follower_id", "followee_id", name="uq_follow_once"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    follower_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    followee_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)

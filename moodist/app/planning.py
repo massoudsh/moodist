@@ -9,8 +9,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from app.models import WardrobeItem
-from app.styling import CATEGORY_FAMILIES, get_family
-from app.vision import _NAMED_COLORS
+from app.styling import get_family
 
 NEUTRAL_COLORS = frozenset({"black", "white", "gray", "navy", "beige", "brown"})
 FAMILY_ORDER = ("top", "bottom", "outerwear", "shoes")
@@ -236,9 +235,7 @@ def closet_audit(wardrobe: list[WardrobeItem]) -> ClosetAudit:
 
 
 __all__ = [
-    "CATEGORY_FAMILIES",
     "NEUTRAL_COLORS",
-    "_NAMED_COLORS",
     "Capsule",
     "CapsulePiece",
     "ClosetAudit",

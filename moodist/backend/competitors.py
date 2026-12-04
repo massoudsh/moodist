@@ -1,6 +1,6 @@
 from datetime import date
 
-_UPDATED = date(2026, 12, 1).isoformat()
+_UPDATED = date(2026, 12, 4).isoformat()
 
 IRAN_COMPETITORS = [
     {
@@ -188,6 +188,24 @@ IMPLEMENTED_FEATURES = [
         "sources": ["Stylebook", "Indyx", "Whering"],
         "round": 2,
     },
+    {
+        "feature": "تحلیل واقعی تصویر با مدل چندوجهی و استایلیست گفت‌وگومحور",
+        "endpoint": "POST /analyze · POST /style-advice",
+        "sources": ["Acloset", "Cladwell", "Alta", "ModAI", "Indyx"],
+        "round": 3,
+    },
+    {
+        "feature": "پیشنهاد محصول از کاتالوگ بر پایهٔ شکاف کمد",
+        "endpoint": "GET /recommendations/products/{user_id} · GET /catalog/search",
+        "sources": ["ModAI", "چی‌بپوشم", "Cladwell", "Alta"],
+        "round": 3,
+    },
+    {
+        "feature": "اشتراک‌گذاری ست، دنبال‌کردن و رأی‌گیری",
+        "endpoint": "POST /outfits/saved/{id}/share · GET /shared/{token} · GET /social/feed/{user_id}",
+        "sources": ["Whering", "Acloset", "Doku"],
+        "round": 3,
+    },
 ]
 
 COMPETITOR_REPORT = {
@@ -195,7 +213,8 @@ COMPETITOR_REPORT = {
     "updated_at": _UPDATED,
     "rounds": [
         {"round": 1, "date": "2026-11-24", "features_added": 5},
-        {"round": 2, "date": _UPDATED, "features_added": 5},
+        {"round": 2, "date": "2026-12-01", "features_added": 5},
+        {"round": 3, "date": _UPDATED, "features_added": 3},
     ],
     "competitors": IRAN_COMPETITORS,
     "international": INTERNATIONAL_COMPETITORS,

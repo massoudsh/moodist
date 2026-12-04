@@ -30,6 +30,10 @@ LLM_API_URL = env("MOODIST_LLM_API_URL", "")
 LLM_API_KEY = env("MOODIST_LLM_API_KEY", "")
 LLM_MODEL = env("MOODIST_LLM_MODEL", "")
 VISION_TIMEOUT_SECONDS = float(env("MOODIST_VISION_TIMEOUT", "20"))
+# اگر مدل واقعی خطا داد، به تحلیل heuristic برگرد (در production باید خاموش باشد).
+VISION_FALLBACK_TO_HEURISTIC = (
+    env("MOODIST_VISION_FALLBACK", "true").strip().lower() in ("1", "true", "yes")
+)
 
 # ذخیره‌سازی تصویر — ``local`` فقط توسعه؛ production باید ``s3`` باشد.
 STORAGE_BACKEND = env("MOODIST_STORAGE_BACKEND", "local")
@@ -58,6 +62,10 @@ def validate_production_config() -> None:
         problems.append("MOODIST_VISION_PROVIDER باید llm باشد (تحلیل heuristic فقط توسعه/تست)")
     elif not (LLM_API_URL and LLM_API_KEY and LLM_MODEL):
         problems.append("تنظیمات LLM (MOODIST_LLM_API_URL/KEY/MODEL) ناقص است")
+    if IS_PRODUCTION and VISION_FALLBACK_TO_HEURISTIC:
+        problems.append(
+            "MOODIST_VISION_FALLBACK باید در production خاموش باشد تا خطای مدل پنهان نماند"
+        )
     if STORAGE_BACKEND != "s3":
         problems.append("MOODIST_STORAGE_BACKEND باید s3 باشد (دیسک محلی فقط توسعه)")
     elif not S3_BUCKET:

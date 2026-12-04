@@ -12,6 +12,9 @@ from io import BytesIO
 
 from PIL import Image
 
+from app import config
+from app.llm import LlmClient, LlmError
+
 # پالت رنگ‌های نام‌گذاری‌شده برای map کردن رنگ میانگین تصویر
 _NAMED_COLORS: dict[str, tuple[int, int, int]] = {
     "black": (0, 0, 0),
@@ -44,6 +47,7 @@ class VisionResult:
     category: str
     dominant_color: str
     style: str | None = None
+    pattern: str | None = None
 
 
 class VisionAnalyzer(ABC):
@@ -66,3 +70,54 @@ class HeuristicVisionAnalyzer(VisionAnalyzer):
         avg = tuple(sum(c[i] for c in pixels) // len(pixels) for i in range(3))
         color_name = _closest_color_name(avg)  # type: ignore[arg-type]
         return VisionResult(category=category_hint, dominant_color=color_name, style=None)
+
+
+class LlmVisionAnalyzer(VisionAnalyzer):
+    """تحلیل واقعی تصویر با یک مدل چندوجهی.
+
+    اگر مدل در دسترس نباشد و fallback فعال باشد، به تحلیل heuristic برمی‌گردد تا
+    آپلود کاربر شکست نخورد؛ در production که fallback خاموش است خطا صریح می‌شود.
+    """
+
+    def __init__(
+        self,
+        client: LlmClient | None = None,
+        fallback: VisionAnalyzer | None = None,
+    ) -> None:
+        self.client = client or LlmClient()
+        self.fallback = fallback
+
+    def analyze(self, image_bytes: bytes, category_hint: str) -> VisionResult:
+        try:
+            data = self.client.analyze_image(image_bytes, category_hint)
+        except LlmError:
+            if self.fallback is None:
+                raise
+            return self.fallback.analyze(image_bytes, category_hint)
+
+        color = str(data.get("dominant_color") or "").strip().lower()
+        style = str(data.get("style") or "").strip().lower() or None
+        pattern = str(data.get("pattern") or "").strip().lower() or None
+        category = str(data.get("category") or "").strip().lower() or category_hint
+        return VisionResult(
+            category=category,
+            dominant_color=color or "unknown",
+            style=style,
+            pattern=pattern,
+        )
+
+
+def build_vision_analyzer() -> VisionAnalyzer:
+    """تحلیل‌گر مناسب را بر اساس پیکربندی می‌سازد.
+
+    ``MOODIST_VISION_PROVIDER=llm`` به مدل واقعی وصل می‌شود؛ در غیر این صورت
+    پیاده‌سازی heuristic (فقط توسعه/تست) استفاده می‌شود.
+    """
+    if config.VISION_PROVIDER == "llm" and config.LLM_API_URL:
+        fallback = (
+            HeuristicVisionAnalyzer()
+            if config.VISION_FALLBACK_TO_HEURISTIC
+            else None
+        )
+        return LlmVisionAnalyzer(client=LlmClient(), fallback=fallback)
+    return HeuristicVisionAnalyzer()

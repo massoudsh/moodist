@@ -106,6 +106,10 @@ moodist/
     schemas.py        اسکیمای Pydantic
     styling.py        تحلیل کمد، پیشنهاد ست و فهرست سفر
     planning.py       کپسول فصلی، پالت رنگ و ممیزی کمد
+    llm.py            کلاینت مدل زبانی/چندوجهی (OpenAI-compatible)
+    assistant.py      استایلیست گفت‌وگومحور با fallback قاعده‌محور
+    catalog.py        لایهٔ StoreAdapter و پیشنهاد محصول
+    data/catalog.json کاتالوگ نمونهٔ توسعه
     weather.py        فصل و آب‌وهوا برای پیشنهاد روز
     wear.py           هزینهٔ هر بار استفاده و آمار پوشیدن
     vision.py         VisionAnalyzer
@@ -159,3 +163,30 @@ moodist/
 ### تغییر مدل داده
 - `WishlistItem` (جدید): `title`، `url`، `category`، `target_price`، `current_price`، `created_at`، `updated_at`
 - `SavedOutfit.planned_for` اکنون از طریق endpoint برنامه‌ریزی مقدار می‌گیرد.
+
+## دور سوم: بستن شکاف‌های اصلی رقابتی (۲۰۲۶-۱۲-۰۴)
+
+| قابلیت | Endpoint | جایگزین چه بود |
+|---|---|---|
+| تحلیل واقعی تصویر با مدل چندوجهی | `POST /analyze` | heuristic رنگ غالب |
+| استایلیست گفت‌وگومحور | `POST /style-advice` | تطبیق کلیدواژه |
+| پیشنهاد محصول بر پایهٔ شکاف کمد | `GET /recommendations/products/{user_id}` | متن بدون محصول |
+| جست‌وجوی کاتالوگ | `GET /catalog/search` | — |
+| افزودن محصول کاتالوگ به لیست خرید | `POST /wishlist/from-product/{product_id}` | — |
+| اشتراک‌گذاری ست با توکن | `POST /outfits/saved/{id}/share`، `GET /shared/{token}` | — |
+| رأی‌گیری روی ست | `POST /shared/{token}/vote` | — |
+| دنبال‌کردن و فید | `POST/DELETE /social/follow`، `GET /social/feed/{user_id}` | — |
+
+### پیکربندی مدل
+- `MOODIST_VISION_PROVIDER=llm` + `MOODIST_LLM_API_URL`/`KEY`/`MODEL` تحلیل واقعی را فعال می‌کند.
+- `MOODIST_VISION_FALLBACK=true` در خطای مدل به heuristic برمی‌گردد؛ در production باید `false` باشد.
+- `build_vision_analyzer()` تنها نقطهٔ ساخت تحلیل‌گر است و startup در production با heuristic خطا می‌دهد.
+
+### لایهٔ کاتالوگ
+`StoreAdapter` یک Protocol است؛ `LocalCatalogAdapter` از `app/data/catalog.json` می‌خواند.
+اتصال فروشگاه واقعی فقط نیازمند adapter جدید است، بدون تغییر endpointها.
+
+### تغییر مدل داده
+- `OutfitShare` (جدید): `outfit_id`، `owner_id`، `token` (یکتا)، `is_active`
+- `OutfitVote` (جدید): `share_id`، `voter_id`، یکتایی زوج
+- `Follow` (جدید): `follower_id`، `followee_id`، یکتایی زوج

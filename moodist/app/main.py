@@ -4,11 +4,13 @@
 """
 
 import os
+import secrets
 import uuid
 from datetime import date, timedelta
 from io import BytesIO
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
+from sqlalchemy import func
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy.orm import Session
 
@@ -16,6 +18,9 @@ from app import config
 from app.database import Base, engine, get_db
 from app.matcher import decide
 from app.models import (
+    Follow,
+    OutfitShare,
+    OutfitVote,
     PurchaseHistory,
     ProductQuery,
     Recommendation,
@@ -32,7 +37,16 @@ from app.schemas import (
     ClosetAuditOut,
     ColorPaletteOut,
     CalendarDayOut,
+    FeedEntryOut,
+    FollowIn,
+    ProductRecommendationsOut,
+    ShareOutfitIn,
+    ShareOut,
+    SharedOutfitOut,
+    VoteIn,
+    VoteOut,
     ScheduleOutfitIn,
+    WishlistFromProductIn,
     WishlistItemIn,
     WishlistItemOut,
     WishlistItemUpdateIn,
@@ -60,10 +74,11 @@ from app.styling import (
     analyze_wardrobe,
     packing_plan,
     shopping_guidance,
-    style_advice,
     suggest_outfits,
 )
-from app.vision import HeuristicVisionAnalyzer
+from app.assistant import ask_stylist
+from app.catalog import load_catalog, recommend_products
+from app.vision import HeuristicVisionAnalyzer, build_vision_analyzer
 from app.wear import wardrobe_stats
 from app.weather import weather_for
 from backend.competitors import get_competitor_report, get_iran_competitor_report
@@ -79,7 +94,13 @@ if config.IS_PRODUCTION:
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Moodist API (MVP)")
-vision_analyzer = HeuristicVisionAnalyzer()
+vision_analyzer = build_vision_analyzer()
+
+# در production نباید بی‌صدا روی تحلیل heuristic کار کنیم.
+if config.IS_PRODUCTION and isinstance(vision_analyzer, HeuristicVisionAnalyzer):
+    raise RuntimeError(
+        "تحلیل تصویر heuristic در production مجاز نیست؛ MOODIST_VISION_PROVIDER=llm را تنظیم کنید"
+    )
 
 
 def _read_image(upload: UploadFile) -> tuple[bytes, str]:
@@ -233,6 +254,7 @@ def analyze_product(
         reasons=recommendation.reasons,
         extracted_category=vision_result.category,
         extracted_color=vision_result.dominant_color,
+        extracted_style=vision_result.style,
     )
 
 
@@ -337,7 +359,8 @@ def get_packing_plan(
 @app.post("/style-advice")
 def ask_style(payload: StyleQuestionIn, db: Session = Depends(get_db)):
     wardrobe = _user_wardrobe(db, payload.user_id)
-    return {"answer": style_advice(wardrobe, payload.question)}
+    result = ask_stylist(wardrobe, payload.question)
+    return {"answer": result.answer, "source": result.source}
 
 
 @app.get("/shopping-guidance/{user_id}")
@@ -651,6 +674,300 @@ def get_calendar(
         days=days,
         unscheduled_count=unscheduled,
     )
+
+
+CATALOG_NOTE = (
+    "دادهٔ نمونه برای توسعه است؛ برای production یک StoreAdapter واقعی وصل کنید"
+)
+
+
+@app.get("/recommendations/products/{user_id}", response_model=ProductRecommendationsOut)
+def recommend_catalog_products(
+    user_id: int,
+    limit: int = Query(default=10, ge=1, le=30),
+    db: Session = Depends(get_db),
+):
+    """پیشنهاد محصول واقعی بر پایهٔ شکاف کمد و بودجهٔ کاربر."""
+    wardrobe = _user_wardrobe(db, user_id)
+    taste = db.query(TasteProfile).filter(TasteProfile.user_id == user_id).first()
+    suggestions = recommend_products(wardrobe, taste, limit=limit)
+    return ProductRecommendationsOut(
+        user_id=user_id,
+        count=len(suggestions),
+        catalog_note=CATALOG_NOTE,
+        products=[
+            {
+                "id": suggestion.product.id,
+                "title": suggestion.product.title,
+                "store": suggestion.product.store,
+                "url": suggestion.product.url,
+                "price": suggestion.product.price,
+                "category": suggestion.product.category,
+                "color": suggestion.product.color,
+                "style": suggestion.product.style,
+                "season": suggestion.product.season,
+                "in_stock": suggestion.product.in_stock,
+                "reason": suggestion.reason,
+                "score": suggestion.score,
+            }
+            for suggestion in suggestions
+        ],
+    )
+
+
+@app.get("/catalog/search")
+def search_catalog(
+    category: str | None = None,
+    max_price: float | None = Query(default=None, ge=0),
+    season: SEASON | None = None,
+    limit: int = Query(default=20, ge=1, le=50),
+):
+    adapter = load_catalog()
+    products = adapter.search(
+        categories={category} if category else None,
+        max_price=max_price,
+        season=season,
+        limit=limit,
+    )
+    return {
+        "catalog_note": CATALOG_NOTE,
+        "count": len(products),
+        "products": [product.__dict__ for product in products],
+    }
+
+
+@app.post("/wishlist/from-product/{product_id}", response_model=WishlistItemOut)
+def add_product_to_wishlist(
+    product_id: str, payload: WishlistFromProductIn, db: Session = Depends(get_db)
+):
+    """محصول کاتالوگ را مستقیم به لیست خرید با ردیابی قیمت اضافه می‌کند."""
+    if not db.get(User, payload.user_id):
+        raise HTTPException(404, "کاربر پیدا نشد")
+    product = next(
+        (row for row in load_catalog().search(limit=500) if row.id == product_id), None
+    )
+    if product is None:
+        raise HTTPException(404, "محصول در کاتالوگ پیدا نشد")
+
+    item = WishlistItem(
+        user_id=payload.user_id,
+        title=product.title,
+        url=product.url,
+        category=product.category,
+        target_price=payload.target_price,
+        current_price=product.price,
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return _wishlist_out(item)
+
+
+def _share_payload(
+    db: Session, share: OutfitShare, outfit: SavedOutfit, owner: User | None
+) -> dict:
+    ids = list(outfit.item_ids or [])
+    items = (
+        db.query(WardrobeItem).filter(WardrobeItem.id.in_(ids)).all() if ids else []
+    )
+    vote_count = (
+        db.query(func.count(OutfitVote.id))
+        .filter(OutfitVote.share_id == share.id)
+        .scalar()
+        or 0
+    )
+    return {
+        "token": share.token,
+        "name": outfit.name,
+        "occasion": outfit.occasion,
+        "owner_name": (owner.name if owner else "کاربر"),
+        "items": [
+            {"category": item.category, "dominant_color": item.dominant_color}
+            for item in items
+        ],
+        "vote_count": int(vote_count),
+        "created_at": share.created_at,
+    }
+
+
+@app.post("/outfits/saved/{outfit_id}/share", response_model=ShareOut)
+def share_outfit(
+    outfit_id: int, payload: ShareOutfitIn, db: Session = Depends(get_db)
+):
+    outfit = db.get(SavedOutfit, outfit_id)
+    if not outfit or outfit.user_id != payload.user_id:
+        raise HTTPException(404, "ست ذخیره‌شده پیدا نشد")
+
+    share = (
+        db.query(OutfitShare)
+        .filter(OutfitShare.outfit_id == outfit_id, OutfitShare.is_active.is_(True))
+        .first()
+    )
+    if share is None:
+        share = OutfitShare(
+            outfit_id=outfit_id,
+            owner_id=payload.user_id,
+            token=secrets.token_urlsafe(16),
+        )
+        db.add(share)
+        db.commit()
+        db.refresh(share)
+    return ShareOut(
+        token=share.token,
+        path=f"/shared/{share.token}",
+        outfit_id=outfit_id,
+        is_active=share.is_active,
+    )
+
+
+@app.delete("/outfits/saved/{outfit_id}/share")
+def revoke_share(
+    outfit_id: int, user_id: int = Query(...), db: Session = Depends(get_db)
+):
+    outfit = db.get(SavedOutfit, outfit_id)
+    if not outfit or outfit.user_id != user_id:
+        raise HTTPException(404, "ست ذخیره‌شده پیدا نشد")
+    share = (
+        db.query(OutfitShare)
+        .filter(OutfitShare.outfit_id == outfit_id, OutfitShare.is_active.is_(True))
+        .first()
+    )
+    if share is None:
+        raise HTTPException(404, "این ست اشتراک‌گذاری نشده است")
+    share.is_active = False
+    db.commit()
+    return {"status": "revoked"}
+
+
+@app.get("/shared/{token}", response_model=SharedOutfitOut)
+def view_shared_outfit(token: str, db: Session = Depends(get_db)):
+    share = (
+        db.query(OutfitShare)
+        .filter(OutfitShare.token == token, OutfitShare.is_active.is_(True))
+        .first()
+    )
+    if share is None:
+        raise HTTPException(404, "ست اشتراک‌گذاری‌شده پیدا نشد")
+    outfit = db.get(SavedOutfit, share.outfit_id)
+    owner = db.get(User, share.owner_id)
+    if outfit is None:
+        raise HTTPException(404, "ست اشتراک‌گذاری‌شده پیدا نشد")
+    return SharedOutfitOut(**_share_payload(db, share, outfit, owner))
+
+
+@app.post("/shared/{token}/vote", response_model=VoteOut)
+def vote_shared_outfit(token: str, payload: VoteIn, db: Session = Depends(get_db)):
+    share = (
+        db.query(OutfitShare)
+        .filter(OutfitShare.token == token, OutfitShare.is_active.is_(True))
+        .first()
+    )
+    if share is None:
+        raise HTTPException(404, "ست اشتراک‌گذاری‌شده پیدا نشد")
+    if not db.get(User, payload.user_id):
+        raise HTTPException(404, "کاربر پیدا نشد")
+
+    existing = (
+        db.query(OutfitVote)
+        .filter(
+            OutfitVote.share_id == share.id, OutfitVote.voter_id == payload.user_id
+        )
+        .first()
+    )
+    if existing:
+        db.delete(existing)
+        voted = False
+    else:
+        db.add(OutfitVote(share_id=share.id, voter_id=payload.user_id))
+        voted = True
+    db.commit()
+
+    count = (
+        db.query(func.count(OutfitVote.id))
+        .filter(OutfitVote.share_id == share.id)
+        .scalar()
+        or 0
+    )
+    return VoteOut(token=token, voted=voted, vote_count=int(count))
+
+
+@app.post("/social/follow")
+def follow_user(payload: FollowIn, db: Session = Depends(get_db)):
+    if payload.follower_id == payload.followee_id:
+        raise HTTPException(422, "کاربر نمی‌تواند خودش را دنبال کند")
+    if not db.get(User, payload.follower_id) or not db.get(User, payload.followee_id):
+        raise HTTPException(404, "کاربر پیدا نشد")
+
+    exists = (
+        db.query(Follow)
+        .filter(
+            Follow.follower_id == payload.follower_id,
+            Follow.followee_id == payload.followee_id,
+        )
+        .first()
+    )
+    if exists is None:
+        db.add(
+            Follow(follower_id=payload.follower_id, followee_id=payload.followee_id)
+        )
+        db.commit()
+    return {"status": "following"}
+
+
+@app.delete("/social/follow")
+def unfollow_user(
+    follower_id: int = Query(...),
+    followee_id: int = Query(...),
+    db: Session = Depends(get_db),
+):
+    follow = (
+        db.query(Follow)
+        .filter(
+            Follow.follower_id == follower_id, Follow.followee_id == followee_id
+        )
+        .first()
+    )
+    if follow is None:
+        raise HTTPException(404, "این رابطهٔ دنبال‌کردن وجود ندارد")
+    db.delete(follow)
+    db.commit()
+    return {"status": "unfollowed"}
+
+
+@app.get("/social/feed/{user_id}", response_model=list[FeedEntryOut])
+def social_feed(
+    user_id: int,
+    limit: int = Query(default=20, ge=1, le=50),
+    db: Session = Depends(get_db),
+):
+    """ست‌های اشتراک‌گذاری‌شدهٔ کاربرانی که دنبال می‌کنی."""
+    if not db.get(User, user_id):
+        raise HTTPException(404, "کاربر پیدا نشد")
+    followee_ids = [
+        row.followee_id
+        for row in db.query(Follow).filter(Follow.follower_id == user_id).all()
+    ]
+    if not followee_ids:
+        return []
+
+    shares = (
+        db.query(OutfitShare)
+        .filter(
+            OutfitShare.owner_id.in_(followee_ids),
+            OutfitShare.is_active.is_(True),
+        )
+        .order_by(OutfitShare.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    feed: list[FeedEntryOut] = []
+    for share in shares:
+        outfit = db.get(SavedOutfit, share.outfit_id)
+        if outfit is None:
+            continue
+        owner = db.get(User, share.owner_id)
+        feed.append(FeedEntryOut(**_share_payload(db, share, outfit, owner)))
+    return feed
 
 
 @app.get("/health")

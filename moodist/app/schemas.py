@@ -66,6 +66,7 @@ class RecommendationOut(BaseModel):
     reasons: list[str]
     extracted_category: str
     extracted_color: str
+    extracted_style: str | None = None
 
 
 class PurchaseDecisionIn(BaseModel):
@@ -247,3 +248,82 @@ class CalendarOut(BaseModel):
     end: str
     days: list[CalendarDayOut]
     unscheduled_count: int
+
+
+class ProductSuggestionOut(BaseModel):
+    id: str
+    title: str
+    store: str
+    url: str
+    price: float
+    currency: str = "IRT"
+    category: str
+    color: str
+    style: str
+    season: str
+    in_stock: bool
+    reason: str
+    score: float
+
+
+class ProductRecommendationsOut(BaseModel):
+    user_id: int
+    count: int
+    catalog_note: str
+    products: list[ProductSuggestionOut]
+
+
+class WishlistFromProductIn(BaseModel):
+    user_id: int
+    target_price: float | None = Field(default=None, ge=0)
+
+
+class ShareOutfitIn(BaseModel):
+    user_id: int
+
+
+class ShareOut(BaseModel):
+    token: str
+    path: str
+    outfit_id: int
+    is_active: bool
+
+
+class SharedOutfitItemOut(BaseModel):
+    category: str
+    dominant_color: str
+
+
+class SharedOutfitOut(BaseModel):
+    token: str
+    name: str
+    occasion: str
+    owner_name: str
+    items: list[SharedOutfitItemOut]
+    vote_count: int
+    created_at: datetime
+
+
+class VoteIn(BaseModel):
+    user_id: int
+
+
+class VoteOut(BaseModel):
+    token: str
+    voted: bool
+    vote_count: int
+
+
+class FollowIn(BaseModel):
+    follower_id: int
+    followee_id: int
+
+
+class FeedEntryOut(BaseModel):
+    token: str
+    name: str
+    occasion: str
+    owner_name: str
+    items: list[SharedOutfitItemOut]
+    vote_count: int
+    created_at: datetime
